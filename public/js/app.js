@@ -762,11 +762,25 @@ function notifySaveError(msg) {
 }
 
 // ── Save — dual mode: API + localStorage backup ───────────────────────────
-async function save() {
-  // Always keep localStorage as backup
+// Сохранения на сервер идут строго по очереди: параллельные save() (например, списание со склада
+// и автосоздание обработки подряд) обгоняли друг друга, и на сервере оставалась СТАРАЯ версия
+// состояния (обработка, созданная из задания, пропадала после перезагрузки).
+// Пока идёт сохранение, все новые вызовы схлопываются в одно следующее — оно отправит свежий S.
+let _saveRunning = null, _saveQueued = null;
+function save() {
   localStorage.setItem(storageKey(), JSON.stringify(S));
+  if (!_serverAvailable) return Promise.resolve();
+  if (!_saveRunning) {
+    _saveRunning = _saveToServer().catch(e => console.warn('[save] failed:', e && e.message)).finally(() => { _saveRunning = null; });
+    return _saveRunning;
+  }
+  if (!_saveQueued) {
+    _saveQueued = _saveRunning.then(() => { _saveQueued = null; return save(); });
+  }
+  return _saveQueued;
+}
 
-  if (!_serverAvailable) return;
+async function _saveToServer() {
 
   // Save full orchard state (varieties, rootstocks, cells, aiLog, etc.)
   try {
