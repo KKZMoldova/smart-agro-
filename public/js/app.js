@@ -816,9 +816,14 @@ async function _saveToServer() {
     notifySaveError('Не сохранено на сервере: ' + e.message);
   }
 
-  // Save treatments
+  // Дальше — построчная синхронизация таблиц (обработки, анализы, настройки, каталог).
+  // Раньше при КАЖДОМ save() уходило ~1000 запросов (все записи подряд, по одной).
+  // Теперь отправляются только новые/изменённые записи: хэш последней успешно
+  // отправленной версии хранится в localStorage (_syncHashes).
+  const rows = [];
+
   for (const t of S.treatments) {
-    await API.saveTreatment({
+    rows.push(['treatment:' + t.id, {
       id: String(t.id), date: t.date,
       parcel_name: t.cellTarget || 'all',
       crop_id: t.cropId || null,
@@ -826,10 +831,9 @@ async function _saveToServer() {
       method: t.method, volume: t.water || 400,
       max_whi: t.duration || 14, whi_date: t.endDate || null,
       note: t.note || '',
-    });
+    }, API.saveTreatment]);
   }
 
-  // Save analyses
   for (const a of (S.analyses || [])) {
     const values = {};
     // Листовой анализ
@@ -845,8 +849,9 @@ async function _saveToServer() {
       if (a[el] !== undefined) values[el] = a[el];
     });
     if (!a.date) continue; // пропускаем анализы без даты
-    await API.saveAnalysis({
-      id: String(a.id || Date.now()),
+    const aid = String(a.id || Date.now());
+    rows.push(['analysis:' + aid, {
+      id: aid,
       type: a.type || 'leaf',
       date: a.date,
       parcel_id: a.cellKey || null,
@@ -857,28 +862,76 @@ async function _saveToServer() {
       lab: a.lab || '',
       values,
       note: a.note || '',
-    });
+    }, API.saveAnalysis]);
   }
 
-  // Save GDD calibration settings
+  // Настройки калибровки GDD и общие настройки сада
   if (S.gddDb?.varietyGdd) {
-    await API.setSetting('varietyGdd', S.gddDb.varietyGdd);
+    rows.push(['setting:varietyGdd', S.gddDb.varietyGdd, (v) => API.setSetting('varietyGdd', v)]);
   }
   if (S.settings) {
-    await API.setSetting('orchardSettings', S.settings);
+    rows.push(['setting:orchardSettings', S.settings, (v) => API.setSetting('orchardSettings', v)]);
   }
 
-  // Save catalog (only if logged in)
+  // Каталог препаратов (только если пользователь вошёл)
   if (_serverAvailable && (sessionStorage.getItem('agro_token') || sessionStorage.getItem('agro_jwt'))) {
     for (const c of (S.catalog || [])) {
-      await API.saveCatalogItem({
+      rows.push(['catalog:' + c.id, {
         id: String(c.id), name: c.name, type: c.type,
         active_substance: c.activeSubstance || '',
         dose: String(c.dose || ''), whi: c.whi || 0,
         frac: c.fracGroup || '', note: c.note || '',
-      });
+      }, API.saveCatalogItem]);
     }
   }
+
+  await _syncChangedRows(rows);
+}
+
+// ── Синхронизация только изменённых строк ─────────────────────────────────
+let _syncHashes = null;
+const _syncKey = () => 'sync_hashes_' + (sessionStorage.getItem('agro_company_id') || 'legacy');
+function _syncLoad() {
+  if (_syncHashes) return _syncHashes;
+  try { _syncHashes = JSON.parse(localStorage.getItem(_syncKey()) || '{}'); } catch (_) { _syncHashes = {}; }
+  return _syncHashes;
+}
+// cyrb53: 53-битный хэш строки (коллизии практически исключены)
+function _hashStr(str) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36) + ':' + str.length;
+}
+// rows: [ключ, payload, функция отправки]; отправляем пачками по 6 параллельно
+async function _syncChangedRows(rows) {
+  const known = _syncLoad();
+  const todo = [];
+  for (const [key, payload, send] of rows) {
+    const h = _hashStr(JSON.stringify(payload));
+    if (known[key] !== h) todo.push([key, payload, send, h]);
+  }
+  for (let i = 0; i < todo.length; i += 6) {
+    await Promise.all(todo.slice(i, i + 6).map(async ([key, payload, send, h]) => {
+      const r = await send(payload);       // API.* возвращают null при ошибке
+      if (r) known[key] = h;
+    }));
+  }
+  if (todo.length) {
+    try { localStorage.setItem(_syncKey(), JSON.stringify(known)); } catch (_) {}
+    console.log('[save] synced rows:', todo.length, 'of', rows.length);
+  }
+}
+// Принудительная полная пересылка (например, если строки удалили на сервере вручную): forceFullSync()
+function forceFullSync() {
+  _syncHashes = {};
+  try { localStorage.removeItem(_syncKey()); } catch (_) {}
+  return save();
 }
 
 // ── Load — API first, localStorage fallback ───────────────────────────────
