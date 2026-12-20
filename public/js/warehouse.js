@@ -283,14 +283,7 @@ function saveWarehouseItem() {
     });
   }
 
-  save();
-  if (_serverAvailable) {
-    fetch('/api/state/vegetable', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ warehouse: S.warehouse })
-    }).catch(e => console.warn('Warehouse sync failed:', e));
-  }
+  save(); // save() синхронизирует полное состояние сада; прежний POST в /api/state/vegetable затирал чужое состояние
   closeModal('modal-warehouse');
   renderWarehouse();
 }
@@ -812,13 +805,6 @@ function importVegData(event) {
 }
 function saveSetting(key,val) {
   S.settings[key]=val; S[key]=val; save();
-  if (_serverAvailable) {
-    fetch('/api/state/vegetable', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ settings: S.settings })
-    }).catch(e => console.warn('Settings sync failed:', e));
-  }
 }
 
 function getCurrency() { return S.settings?.currency || S.currency || 'MDL'; }

@@ -81,6 +81,18 @@ function importCellsFromExcel(event) {
       // Группируем строки по ключу участка
       const cellMap = {}; // key → {meta, rows[]}
       let addedCells = 0, addedRows = 0, skipped = 0;
+      const badCrops = {}; // участок → некорректное значение культуры (строка пропускается)
+      // «crop_plum = Слива» (строка справочника из шаблона), «crop_plum», «Слива» → crop_plum; иначе null
+      const normalizeCropId = (raw) => {
+        const v = String(raw ?? '').trim();
+        if (!v) return 'crop_cherry';
+        const head = v.split('=')[0].trim().toLowerCase();
+        const crops = S.crops || [];
+        const byId = crops.find(c => String(c.id).toLowerCase() === head);
+        if (byId) return byId.id;
+        const byName = crops.find(c => String(c.name || '').toLowerCase() === v.toLowerCase());
+        return byName ? byName.id : null;
+      };
 
       for (let i = hi + 1; i < rows.length; i++) {
         const r = rows[i];
@@ -88,9 +100,12 @@ function importCellsFromExcel(event) {
         const cn = parseInt(r[iCol]);
         if (!rn || !cn) continue;
         const key = `${rn}-${cn}`;
+        if (badCrops[key]) continue;
         if (!cellMap[key]) {
+          const cropId = iCrop >= 0 ? normalizeCropId(r[iCrop]) : 'crop_cherry';
+          if (!cropId) { badCrops[key] = String(r[iCrop]).trim(); continue; }
           cellMap[key] = {
-            cropId:   iCrop  >= 0 ? String(r[iCrop]).trim()  : 'crop_cherry',
+            cropId,
             rowSpacing: iRSp  >= 0 ? parseFloat(String(r[iRSp]).replace(',','.'))  || 5 : 5,
             treeSpacing:iTSp  >= 0 ? parseFloat(String(r[iTSp]).replace(',','.'))  || 3 : 3,
             plantYear:  iYear >= 0 ? parseInt(r[iYear]) || null : null,
@@ -130,7 +145,8 @@ function importCellsFromExcel(event) {
         ✅ <strong>Импорт участков завершён</strong><br>
         • Добавлено участков: <strong style="color:var(--accent)">${addedCells}</strong><br>
         • Строк рядов: <strong style="color:var(--accent)">${addedRows}</strong><br>
-        ${skipped ? `• Пропущено (уже существуют): ${skipped}` : ''}
+        ${skipped ? `• Пропущено (уже существуют): ${skipped}<br>` : ''}
+        ${Object.keys(badCrops).length ? `<span style="color:var(--red)">• Пропущено — неизвестная культура: ${Object.entries(badCrops).map(([k,v])=>`${k} («${v}»)`).join(', ')}. Укажите код культуры из справочника в шаблоне (например crop_cherry).</span>` : ''}
         <div style="margin-top:6px;color:var(--text3);">Проверьте участки на карте. Нажмите клетку для редактирования.</div>
       </div>`;
       setTimeout(() => statusEl.style.display = 'none', 10000);
@@ -222,6 +238,8 @@ function importZonesFromExcel(event) {
         const r = rows[i];
         const name = String(r[iName]||'').trim();
         if (!name) continue;
+        // справочные строки шаблона («Тип полива: …», «Тип почвы: …», «Доступные участки …») — не зоны
+        if (/^(тип полива|тип почвы|доступные участки)\s*(\(|:)/i.test(name)) continue;
 
         // Пропускаем дубликаты по имени
         if (S.irrigation.zones.some(z => z.name.toLowerCase() === name.toLowerCase())) { skipped++; continue; }
