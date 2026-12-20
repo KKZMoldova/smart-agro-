@@ -14,7 +14,7 @@ const TASK_STATUS_COLORS = {new:'var(--blue)',assigned:'#a855f7',accepted:'var(-
 
 async function renderTasks() {
   try {
-    const r = await fetch('/api/tasks');
+    const r = await fetch('/api/tasks', {headers:getAuthHeaders()});
     if(!r.ok) { _tasks = []; }
     else { const d = await r.json(); _tasks = Array.isArray(d) ? d : []; }
   } catch(e) { _tasks = []; }
@@ -115,7 +115,7 @@ function renderTaskActions(t) {
 }
 
 async function updateTaskStatus(id, status, extra) {
-  await fetch(`/api/tasks/${id}/status`, {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({status,...extra})});
+  await fetch(`/api/tasks/${id}/status`, {method:'PUT', headers:getAuthHeaders(), body:JSON.stringify({status,...extra})});
   renderTasks();
 }
 
@@ -844,7 +844,7 @@ async function saveNewTask() {
     status: initialStatus,
   };
 
-  const r = await fetch('/api/tasks', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  const r = await fetch('/api/tasks', {method:'POST', headers:getAuthHeaders(), body:JSON.stringify(body)});
   if(!r.ok) {
     try { const e = await r.json(); alert('Ошибка: '+e.error); } catch{ alert('Ошибка сохранения'); }
     return;
