@@ -285,6 +285,9 @@ async function migrateMultiTenant() {
       console.log('[DB] Форсирована смена пароля для существующего admin-аккаунта KKZ');
     }
   } catch(e) { console.warn('[DB] force_first_admin_password_change:', e.message); }
+  // tasks: в рабочей БД таблица могла быть создана без колонки data (CREATE TABLE IF NOT EXISTS её не добавляет),
+  // из-за чего POST /api/tasks падал с «column "data" of relation "tasks" does not exist».
+  await db.query(`ALTER TABLE public.tasks ADD COLUMN IF NOT EXISTS data JSONB`).catch(e=>console.warn('[DB] tasks.data:', e.message));
   for (const t of TENANT_TABLES) {
     await db.query(`UPDATE public.${t} SET company_id = 1 WHERE company_id IS NULL`).catch(()=>{});
   }
@@ -1075,7 +1078,16 @@ app.delete('/api/staff/:id', authOpt, async (req,res) => {
 
 // ── TASKS ─────────────────────────────────────────────────────
 app.get('/api/tasks', authOpt, async (req,res) => {
-  try { const r=await db.query('SELECT * FROM public.tasks WHERE company_id=$1 ORDER BY created_at DESC', [req.user.companyId||1]); res.json({ok:true,data:r.rows}); }
+  try {
+    const r=await db.query('SELECT * FROM public.tasks WHERE company_id=$1 ORDER BY created_at DESC', [req.user.companyId||1]);
+    // Клиент (tasks.js) ждёт массив плоских заданий: поля из data + id/status/даты строки
+    const list = r.rows.map(row => {
+      const d = (typeof row.data === 'string' ? JSON.parse(row.data) : row.data) || {};
+      const { data: _omit, ...cols } = row; // на случай плоской схемы таблицы: колонки строки тоже попадают в объект
+      return { ...cols, ...d, id: row.id, status: row.status, created_at: row.created_at, updated_at: row.updated_at };
+    });
+    res.json(list);
+  }
   catch(e) { res.status(500).json({ok:false,error:e.message}); }
 });
 app.post('/api/tasks', authOpt, async (req,res) => {
@@ -1088,7 +1100,12 @@ app.post('/api/tasks', authOpt, async (req,res) => {
   } catch(e) { res.status(500).json({ok:false,error:e.message}); }
 });
 app.put('/api/tasks/:id/status', authOpt, async (req,res) => {
-  try { await db.query('UPDATE public.tasks SET status=$2,updated_at=NOW() WHERE id=$1 AND company_id=$3',[req.params.id,req.body.status,req.user.companyId||1]); res.json({ok:true}); }
+  try {
+    const { status, ...extra } = req.body || {};
+    await db.query(`UPDATE public.tasks SET status=$2, data=COALESCE(data,'{}'::jsonb) || $4::jsonb || jsonb_build_object('status',$2::text), updated_at=NOW() WHERE id=$1 AND company_id=$3`,
+      [req.params.id, status, req.user.companyId||1, JSON.stringify(extra)]);
+    res.json({ok:true});
+  }
   catch(e) { res.status(500).json({ok:false,error:e.message}); }
 });
 app.delete('/api/tasks/:id', authOpt, async (req,res) => {
