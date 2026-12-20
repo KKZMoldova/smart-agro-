@@ -576,11 +576,19 @@ app.post('/api/admin/crop-access/disable', auth, requireRole('owner'), async (re
     const companyId = req.user.companyId || 1;
     // Доступ по культурам: не даём сохранить клетку карты с культурой, на которую нет прав
     if (key === 'orchard' && req.body?.cells && req.user.companyId) {
-      const cropIds = [...new Set(Object.values(req.body.cells).map(c => c?.cropId || 'crop_cherry'))];
-      for (const cropId of cropIds) {
-        if (!(await hasCropAccess(companyId, cropId))) {
-          return res.status(403).json({ ok:false, error:`Нет доступа к культуре "${cropId}" — обратитесь к администратору` });
-        }
+      // cropId → список клеток, чтобы в 403 было видно, какие именно клетки мешают сохранению
+      const cellsByCrop = {};
+      for (const [cellKey, c] of Object.entries(req.body.cells)) {
+        const cid = c?.cropId || 'crop_cherry';
+        (cellsByCrop[cid] = cellsByCrop[cid] || []).push(cellKey);
+      }
+      const denied = [];
+      for (const cropId of Object.keys(cellsByCrop)) {
+        if (!(await hasCropAccess(companyId, cropId))) denied.push(cropId);
+      }
+      if (denied.length) {
+        const details = denied.map(cid => `"${cid}" (клетки: ${cellsByCrop[cid].slice(0, 10).join(', ')}${cellsByCrop[cid].length > 10 ? '…' : ''})`).join('; ');
+        return res.status(403).json({ ok:false, error:`Нет доступа к культуре ${details} — проверьте код культуры в клетках или обратитесь к администратору` });
       }
     }
     try {

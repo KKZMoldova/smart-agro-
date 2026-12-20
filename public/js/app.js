@@ -745,6 +745,22 @@ function storageKey() {
   return 'cherry_v5_' + (sessionStorage.getItem('agro_company_id') || 'legacy');
 }
 
+// Видимое сообщение об ошибке сохранения (раньше ошибки только писались в консоль)
+function notifySaveError(msg) {
+  let el = document.getElementById('save-error-banner');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'save-error-banner';
+    el.style.cssText = 'position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:99999;max-width:90vw;padding:12px 18px;background:#7f1d1d;color:#fff;border:1px solid #ef4444;border-radius:10px;font-size:13px;box-shadow:0 4px 20px rgba(0,0,0,.5);cursor:pointer;';
+    el.title = 'Нажмите, чтобы закрыть';
+    el.onclick = () => el.remove();
+    document.body.appendChild(el);
+  }
+  el.textContent = '⚠️ ' + msg + ' (данные сохранены только в этом браузере)';
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.remove(), 15000);
+}
+
 // ── Save — dual mode: API + localStorage backup ───────────────────────────
 async function save() {
   // Always keep localStorage as backup
@@ -754,7 +770,7 @@ async function save() {
 
   // Save full orchard state (varieties, rootstocks, cells, aiLog, etc.)
   try {
-    await fetch('/api/state/orchard', {
+    const stateRes = await fetch('/api/state/orchard', {
       method: 'POST',
       headers: getAuthHeaders(),
       body: JSON.stringify({
@@ -775,7 +791,16 @@ async function save() {
         phaseLog:    S.phaseLog||[],
       })
     });
-  } catch(e) { console.warn('[save] Full state sync failed:', e.message); }
+    if (!stateRes.ok) {
+      let reason = 'HTTP ' + stateRes.status;
+      try { const j = await stateRes.json(); if (j && j.error) reason = j.error; } catch(_) {}
+      console.warn('[save] Full state sync rejected:', stateRes.status, reason);
+      notifySaveError('Не сохранено на сервере: ' + reason);
+    }
+  } catch(e) {
+    console.warn('[save] Full state sync failed:', e.message);
+    notifySaveError('Не сохранено на сервере: ' + e.message);
+  }
 
   // Save treatments
   for (const t of S.treatments) {
