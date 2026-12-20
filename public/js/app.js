@@ -745,6 +745,41 @@ function storageKey() {
   return 'cherry_v5_' + (sessionStorage.getItem('agro_company_id') || 'legacy');
 }
 
+// ── ET₀: единая функция для дашборда, ирригации, прогноза и GDD ───────────────
+// Если станция не дала ET₀ (в данных нет ~40% дней), оцениваем по Hargreaves–Samani
+// из Tmin/Tmax и широты сада. Раньше в разных местах были разные «запасные» значения:
+// 0, (Tmax−Tmin)×0,2, 2,5 и 3 мм/день.
+const FARM_LAT_FALLBACK = 47.93;
+// Поправка Hargreaves–Samani к ET₀ вашей станции: подобрана по 189 дням (май–декабрь 2026),
+// где есть и измеренный ET₀, и Tmin/Tmax: смещение 0,00 мм, средняя ошибка 0,32 мм/сут, r = 0,93.
+// Без поправки формула завышала ET₀ на ~1,4 мм/сут. Пересчитать, если сменится источник ET₀.
+const ET0_HS_CALIBRATION = 0.59;
+function extraterrestrialRadMm(dateStr, latDeg) {
+  const d = new Date(dateStr);
+  const start = new Date(d.getFullYear(), 0, 0);
+  const doy = Math.round((d - start) / 86400000);
+  const phi = latDeg * Math.PI / 180;
+  const dr  = 1 + 0.033 * Math.cos(2 * Math.PI * doy / 365);
+  const dec = 0.409 * Math.sin(2 * Math.PI * doy / 365 - 1.39);
+  const ws  = Math.acos(Math.max(-1, Math.min(1, -Math.tan(phi) * Math.tan(dec))));
+  const ra  = (24 * 60 / Math.PI) * 0.0820 * dr *
+              (ws * Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.sin(ws)); // МДж/м²/сут
+  return ra * 0.408; // → мм/сут
+}
+// Возвращает {value, estimated} или null, если нет ни ET₀, ни Tmin/Tmax
+function getEt0(w) {
+  if (!w) return null;
+  const measured = parseFloat(w.et0);
+  if (measured > 0) return { value: measured, estimated: false };
+  const tmin = parseFloat(w.tmin), tmax = parseFloat(w.tmax);
+  if (!isFinite(tmin) || !isFinite(tmax) || !w.date) return null;
+  const lat = (typeof CHERRY_LAT !== 'undefined') ? CHERRY_LAT : FARM_LAT_FALLBACK;
+  const tmean = (tmin + tmax) / 2;
+  const v = ET0_HS_CALIBRATION * 0.0023 * (tmean + 17.8) * Math.sqrt(Math.max(tmax - tmin, 0)) * extraterrestrialRadMm(w.date, lat);
+  return { value: Math.max(0, Math.round(v * 10) / 10), estimated: true };
+}
+function getEt0Value(w, fallback = 0) { const r = getEt0(w); return r ? r.value : fallback; }
+
 // Видимое сообщение об ошибке сохранения (раньше ошибки только писались в консоль)
 function notifySaveError(msg) {
   let el = document.getElementById('save-error-banner');

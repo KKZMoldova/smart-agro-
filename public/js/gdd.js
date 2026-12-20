@@ -377,7 +377,7 @@ function getTechmapAutoData(p, idx, cellKey) {
   const totalRain = w7.reduce((s,w)=>s+parseFloat(w.precip||0),0).toFixed(1);
   const avgTmax = (w7.reduce((s,w)=>s+parseFloat(w.tmax||0),0)/w7.length).toFixed(1);
   const avgRH   = (w7.reduce((s,w)=>s+parseFloat(w.humidity||0),0)/w7.length).toFixed(0);
-  const totalEt = w7.reduce((s,w)=>s+parseFloat(w.et0||0),0).toFixed(1);
+  const totalEt = w7.reduce((s,w)=>s+getEt0Value(w),0).toFixed(1);
   parts.push(`🌡️ Метеостанция (7 дней): T°макс ${avgTmax}°C · RH ${avgRH}% · осадки ${totalRain}мм · ET₀ ${totalEt}мм`);
 
   // 2. Water Balance

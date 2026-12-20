@@ -21,7 +21,9 @@ function renderDashboard() {
     const tmin = parseFloat(yesterday.tmin)||0;
     const precip = parseFloat(yesterday.precip)||0;
     const rh = parseFloat(yesterday.humidity)||0;
-    const et0 = parseFloat(yesterday.et0)||0;
+    const et0r = getEt0(yesterday);
+    const et0 = et0r ? et0r.value : 0;
+    const et0Label = et0r ? (et0r.estimated ? '~' : '') + et0 + 'мм' : '—';
 
     sections.push({
       title: '🌡️ Погода вчера', color: 'var(--blue)',
@@ -31,7 +33,7 @@ function renderDashboard() {
           ['T°макс', `${tmax}°C`, tmax>=35?'var(--orange)':'var(--text)'],
           ['Осадки', `${precip}мм`, precip>5?'var(--blue)':'var(--text)'],
           ['RH', `${rh}%`, rh>90?'var(--yellow)':'var(--text)'],
-          ['ET₀', `${et0}мм`, ''],
+          ['ET₀', et0Label, ''],
         ].map(([l,v,c])=>`<div style="text-align:center;padding:8px;background:var(--surface2);border-radius:8px;">
           <div style="font-size:15px;font-weight:700;color:${c||'var(--text)'};">${v}</div>
           <div style="font-size:9px;color:var(--text3);">${l}</div>
