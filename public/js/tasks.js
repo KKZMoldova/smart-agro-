@@ -885,9 +885,9 @@ async function saveNewTask() {
 
       if(anySpent) {
         S.warehouse = warehouse;
+        // save() уже синхронизирует полное состояние (с авторизацией). Отдельный POST {warehouse}
+        // без токена затирал на сервере всё состояние сада одним складом.
         save();
-        fetch('/api/state/orchard',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({warehouse})})
-          .catch(e=>console.warn('Warehouse sync failed:', e.message));
       }
     } catch(e) { console.warn('Warehouse deduction failed:', e.message); }
 

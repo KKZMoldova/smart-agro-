@@ -594,7 +594,7 @@ app.post('/api/admin/crop-access/disable', auth, requireRole('owner'), async (re
     try {
       await db.query(`
         INSERT INTO public.state (company_id, key, data, updated_at) VALUES ($1,$2,$3,NOW())
-        ON CONFLICT (company_id, key) DO UPDATE SET data=$3, updated_at=NOW()
+        ON CONFLICT (company_id, key) DO UPDATE SET data=COALESCE(public.state.data,'{}'::jsonb) || EXCLUDED.data, updated_at=NOW()
       `, [companyId, key, req.body]);
       res.json({ ok: true });
     } catch(e) { res.status(500).json({ ok: false, error: e.message }); }
