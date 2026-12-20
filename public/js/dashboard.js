@@ -72,7 +72,21 @@ function renderDashboard() {
   // ── 3. ПОЛИВ — статус зон ─────────────────────────────────────────────
   const zones = S.irrigation?.zones||[];
   if(zones.length) {
+    // Зона без привязанных клеток: нет площади и сорта, расчёт был бы одинаковым «средним» для всех — не советуем полив
+    const zoneHasCells = z => Array.isArray(z.cellKeys) && z.cellKeys.length > 0;
+    // Полив нужен только при статусах «Внимание»/«Критично» (дефицит ≥ 50% лёгкодоступной воды),
+    // как и в расчёте зоны. Раньше любая цель > 0,5 мм давала кнопку «Полить» даже при «Норма».
+    const needsIrrig = r => r.deficit >= r.raw * 0.5 && r.targetMm > 0.5;
     const zoneRows = zones.map(z=>{
+      if(!zoneHasCells(z)) {
+        return `<div style="display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--surface2);border-radius:8px;margin-bottom:4px;border-left:3px solid var(--text3);opacity:.75;">
+          <span style="font-size:16px;">⚪</span>
+          <div style="flex:1;">
+            <div style="font-size:12px;font-weight:600;">${z.name}</div>
+            <div style="font-size:11px;color:var(--text3);">Не привязаны клетки — расчёт полива невозможен. Укажите клетки в зоне (Ирригация → Зоны).</div>
+          </div>
+        </div>`;
+      }
       const r = calcZoneIrrigRecommendation(z);
       const lastIrrig = (S.irrigation.events||[]).filter(e=>e.zoneId===z.id)
         .sort((a,b)=>(b.date||'').localeCompare(a.date||''))[0];
@@ -84,16 +98,17 @@ function renderDashboard() {
           <div style="font-size:11px;color:var(--text3);">${r.status} · Дефицит: ${r.deficit.toFixed(1)}мм · ETc 7дн: ${r.etc_7.toFixed(1)}мм</div>
         </div>
         <div style="text-align:right;font-size:11px;color:var(--text3);">
-          ${r.targetMm>0.5?`<div style="color:var(--blue);font-weight:600;">💧 ${r.targetMm.toFixed(1)}мм · ${r.durationMin}мин</div>`:''}
+          ${needsIrrig(r)?`<div style="color:var(--blue);font-weight:600;">💧 ${r.targetMm.toFixed(1)}мм · ${r.durationMin}мин</div>`:''}
           <div>Последний: ${daysSince==='—'?'нет данных':daysSince+' дн. назад'}</div>
         </div>
-        ${r.targetMm>0.5?`<button class="btn btn-primary btn-xs" onclick="switchTab('irrigation',document.querySelector('.tab[onclick*=irrigation]'));setTimeout(()=>openIrrigEventModalForZone('${z.id}',${r.targetMm.toFixed(1)},${r.durationMin}),400);">Полить</button>`:''}
+        ${needsIrrig(r)?`<button class="btn btn-primary btn-xs" onclick="switchTab('irrigation',document.querySelector('.tab[onclick*=irrigation]'));setTimeout(()=>openIrrigEventModalForZone('${z.id}',${r.targetMm.toFixed(1)},${r.durationMin}),400);">Полить</button>`:''}
       </div>`;
     }).join('');
 
-    const needIrrig = zones.filter(z=>calcZoneIrrigRecommendation(z).targetMm>0.5).length;
+    const needIrrig = zones.filter(z=>zoneHasCells(z) && needsIrrig(calcZoneIrrigRecommendation(z))).length;
+    const noCells = zones.filter(z=>!zoneHasCells(z)).length;
     sections.push({
-      title: `💧 Полив зон (${needIrrig} требуют полива)`,
+      title: `💧 Полив зон (${needIrrig} требуют полива${noCells?` · ${noCells} без клеток`:''})`,
       color: needIrrig ? 'var(--blue)' : 'var(--accent)',
       content: zoneRows
     });
