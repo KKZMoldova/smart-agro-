@@ -878,9 +878,9 @@ async function _saveToServer() {
     for (const c of (S.catalog || [])) {
       rows.push(['catalog:' + c.id, {
         id: String(c.id), name: c.name, type: c.type,
-        active_substance: c.activeSubstance || '',
-        dose: String(c.dose || ''), whi: c.whi || 0,
-        frac: c.fracGroup || '', note: c.note || '',
+        activeSubstance: c.activeSubstance || '', active_substance: c.activeSubstance || '',
+        dose: String(c.dose || ''), phi: c.phi ?? c.whi ?? 0, whi: c.phi ?? c.whi ?? 0,
+        fracGroup: c.fracGroup || c.frac || '', frac: c.fracGroup || c.frac || '', note: c.note || '',
       }, API.saveCatalogItem]);
     }
   }
@@ -1009,7 +1009,7 @@ async function load() {
       const serverCat = catRes.data.map(c => ({
         id: c.id, name: c.name, type: c.type,
         activeSubstance: c.active_substance,
-        dose: c.dose, whi: c.whi, fracGroup: c.frac, note: c.note,
+        dose: c.dose, whi: c.whi, phi: c.whi, fracGroup: c.frac, note: c.note,
       }));
       // Merge: keep built-ins, add server items
       const builtinIds = S.catalog.map(c=>c.id);

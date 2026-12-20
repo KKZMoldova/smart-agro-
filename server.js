@@ -997,7 +997,11 @@ app.post('/api/catalog', auth, async (req,res) => {
       INSERT INTO public.catalog (id,company_id,name,type,active_substance,dose,whi,frac,note)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
       ON CONFLICT (company_id,id) DO UPDATE SET name=$3,type=$4,active_substance=$5,dose=$6,whi=$7,frac=$8,note=$9
-    `, [String(c.id),companyId,c.name,c.type||'fungicide',c.activeSubstance||'',String(c.dose||'0'),parseInt(c.whi)||0,c.fracCode||'',c.note||'']);
+    `, [String(c.id),companyId,c.name,c.type||'fungicide',
+        c.activeSubstance||c.active_substance||'',String(c.dose||'0'),
+        // период ожидания: клиент хранит его в phi (раньше слал только whi=0 → в базе у всех препаратов было 0)
+        parseInt(c.phi ?? c.whi)||0,
+        c.fracCode||c.fracGroup||c.frac||'',c.note||'']);
     res.json({ok:true});
   } catch(e) { res.status(500).json({ok:false,error:e.message}); }
 });
