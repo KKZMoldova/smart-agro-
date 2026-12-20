@@ -439,7 +439,7 @@ function calcZoneIrrigRecommendation(z) {
   const phase = getPhaseByGdd(zoneVarietyId, gdd);
   const kc = phase?.kc || (zoneCropId === 'crop_cherry' ? 0.9 : 1.0);
   
-  const et0_7 = weather7.reduce((s,w) => s + (parseFloat(w.et0) || 0), 0);
+  const et0_7 = weather7.reduce((s,w) => s + getEt0Value(w), 0);
   const etc_7 = et0_7 * kc;
   const precip_7 = weather7.reduce((s,w) => s + (parseFloat(w.precip)||0), 0);
   
@@ -676,7 +676,7 @@ function calcWaterBalance() {
   const log = [];
 
   sorted.forEach(w => {
-    const et0 = parseFloat(w.et0) || ((parseFloat(w.tmax)||25)-(parseFloat(w.tmin)||10))*0.2;
+    const et0 = getEt0Value(w);
     // Kc из фазы GDD
     const gdd = getCurrentGdd(4.5);
     const phase = getPhaseByGdd(S.varieties?.[0]?.id, gdd);
@@ -727,7 +727,7 @@ function calcZoneWaterBalanceLog(zoneId) {
   const log = [];
 
   sorted.forEach(w => {
-    const et0 = parseFloat(w.et0) || ((parseFloat(w.tmax)||25)-(parseFloat(w.tmin)||10))*0.2;
+    const et0 = getEt0Value(w);
     const gdd = getCurrentGdd(vinfo.baseTemp);
     const phase = getPhaseByGdd(vinfo.varietyId, gdd);
     const kc = phase?.kc || vinfo.kc;
@@ -796,7 +796,7 @@ function renderWaterBalance() {
   // Рекомендация
   const recEl = document.getElementById('wb-recommendation');
   if(recEl && last) {
-    const et0 = parseFloat(S.weather[0]?.et0)||2.5;
+    const et0 = getEt0Value(S.weather[0], 2.5);
     // Kc: для зоны — от её сорта, для всего сада — от первого сорта (как было)
     const kc = _wbZone && zoneObj ? zoneVarietyInfo(zoneObj).kc
                                   : (getPhaseByGdd(S.varieties[0]?.id, getCurrentGdd(5))?.kc||1.0);
@@ -1156,7 +1156,7 @@ function updateIrrigRecommendation(savedPhaseName) {
     rec.style.display = 'block';
     rec.innerHTML = `<strong>Рекомендация технокарты для фазы "${phase.name}" (${crop?.name||cropId}):</strong><br>
       💧 ${phaseData.irrigation}<br>
-      Kc: ${phaseData.kc} · ETc: ~${(parseFloat(S.weather[0]?.et0||3)*phaseData.kc).toFixed(1)}мм/день`;
+      Kc: ${phaseData.kc} · ETc: ~${(getEt0Value(S.weather[0], 3)*phaseData.kc).toFixed(1)}мм/день`;
   } else {
     rec.style.display = 'none';
   }
@@ -2670,7 +2670,8 @@ function renderIrrigation() {
   const latestW = S.weather[0];
   if (latestW) {
     const gardenCropIds = [...new Set(Object.values(S.cells).map(cd=>cd?.cropId||'crop_cherry'))];
-    const et0 = parseFloat(latestW.et0) || ((parseFloat(latestW.tmax)||25) - (parseFloat(latestW.tmin)||10)) * 0.2; // rough ET0 estimate if not available
+    const et0r = getEt0(latestW);
+    const et0 = et0r ? et0r.value : 0;
     const cropEtcRows = gardenCropIds.map(cid => {
       const crop = getCropById(cid);
       if (!crop) return '';
@@ -2703,7 +2704,7 @@ function renderIrrigation() {
 
     if (cropEtcRows) {
       recHtml += `<div style="background:rgba(96,165,250,.06);border:1px solid rgba(96,165,250,.15);border-radius:10px;padding:14px;margin-bottom:12px;">
-        <div style="font-size:11px;font-weight:700;color:var(--blue);margin-bottom:8px;">💧 ETc — водопотребность культур · ET₀ ≈ ${et0.toFixed(1)} мм/день (${latestW.date})</div>
+        <div style="font-size:11px;font-weight:700;color:var(--blue);margin-bottom:8px;">💧 ETc — водопотребность культур · ET₀ ${et0r && et0r.estimated ? '≈ ~' : '≈ '}${et0.toFixed(1)} мм/день${et0r && et0r.estimated ? ' (оценка по Tmin/Tmax)' : ''} (${latestW.date})</div>
         <table style="width:100%;border-collapse:collapse;font-size:12px;">
           <thead><tr style="background:var(--surface2);">
             <th style="padding:5px 10px;text-align:left;font-size:9px;color:var(--text3);text-transform:uppercase;">Культура</th>

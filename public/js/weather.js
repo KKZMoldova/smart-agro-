@@ -294,7 +294,7 @@ function detectStress(weatherArr, forecast) {
         tags: ['Ирригация','🚨 СРОЧНО'],
       });
     } else if(lastWb.balance < raw*0.4) {
-      const et0 = parseFloat(S.weather[0]?.et0)||2.5;
+      const et0 = getEt0Value(S.weather[0], 2.5);
       const daysLeft = Math.floor(lastWb.balance/Math.max(et0,0.1));
       alerts.push({
         level: 'warning',
